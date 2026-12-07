@@ -1,6 +1,7 @@
 package com.liosh.scanner;
 
 import com.liosh.model.Finding;
+import com.liosh.model.Severity;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,6 +20,9 @@ public class FileScanner {
             ".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".jar",
             ".class", ".exe", ".dll", ".woff", ".woff2", ".ttf", ".mp4", ".mp3");
 
+    private static final int MIN_TOKEN_LENGTH = 20;
+    private static final double ENTROPY_THRESHOLD = 4.5;
+
     public List<Finding> scanFile(Path file, List<Rule> rules) {
         List<Finding> findings = new ArrayList<>();
         List<String> lines;
@@ -29,11 +33,26 @@ public class FileScanner {
         }
 
         for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            boolean ruleMatched = false;
+
             for (Rule rule : rules) {
-                Matcher m = rule.pattern().matcher(lines.get(i));
+                Matcher m = rule.pattern().matcher(line);
                 if (m.find()) {
+                    ruleMatched = true;
                     findings.add(new Finding(rule.id(), rule.name(), rule.severity(),
                             file.toString(), i + 1, mask(m.group())));
+                }
+            }
+
+            // Entropy check only if no rule already caught this line
+            if (!ruleMatched) {
+                for (String token : line.split("[^A-Za-z0-9+/=_-]+")) {
+                    if (token.length() >= MIN_TOKEN_LENGTH
+                            && EntropyChecker.entropy(token) > ENTROPY_THRESHOLD) {
+                        findings.add(new Finding("HIGH_ENTROPY", "High-entropy string",
+                                Severity.MEDIUM, file.toString(), i + 1, mask(token)));
+                    }
                 }
             }
         }
